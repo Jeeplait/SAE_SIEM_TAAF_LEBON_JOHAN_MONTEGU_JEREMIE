@@ -1,4 +1,4 @@
-# SAE SIEM - TAAF LEBO
+# SAE SIEM - TAAF - LEBON JOHAN - MONTEGU JEREMIE
 
 ## 📋 Présentation du projet
 
@@ -175,7 +175,7 @@ Analyse complète d'un incident de sécurité simulé :
 
 ## 👥 Auteurs
 
-**Groupe LEBO**
+**Groupe**
 - [LEBON Johan]
 - [MONTEGU Jeremie]
 
