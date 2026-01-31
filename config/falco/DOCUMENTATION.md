@@ -55,13 +55,6 @@ Le fichier `taaf-nextcloud-rules.yaml` monitore les opérations de fichiers, ex�
 - **Shell in PostgreSQL Container** : Shell interactif (`tty != 0`), priorité CRITICAL, tags `database, shell, intrusion`
 - **PostgreSQL Config Access** : Lecture de `postgresql.conf`, priorité CRITICAL, tags `database, config`
 
-## Déploiement et Utilisation
-
-1. Chargez via `falco -r taaf-rules/` ou importez dans `falco.yaml`
-2. Testez avec simulations (marqueurs `incident.log` dans Nextcloud)
-3. Ajustez exclusions pour réduire le bruit selon votre environnement
-4. Surveillez les outputs formatés TAAF-XXX pour corrélation SIEM
-
 ## Fichiers Inclus
 
 - `taaf-nextcloud-rules.yaml` (19 règles)
