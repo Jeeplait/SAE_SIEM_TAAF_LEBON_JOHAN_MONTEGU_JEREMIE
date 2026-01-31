@@ -21,7 +21,7 @@
   ),
   formation: "BUT 3 Réseaux & Télécoms - Parcours Cybersécurité",
   annee-universitaire: "2025-2026",
-  date: "Décembre 2025",
+  date: "Janvier 2026",
   style: "moderne",
 )
 
