@@ -1,0 +1,175 @@
+logging {
+  level  = "debug"
+  format = "logfmt"
+}
+
+
+
+// Configuration Grafana Alloy - Collecte logs Falco + applicatifs
+
+// --- Logs FALCO (TAAF-DOCKER-001) ---
+local.file_match "falco_logs_TAAF_DOCKER_001" {
+  path_targets = [
+    { __path__ = "/var/log/remote/TAAF-DOCKER-001/falco.log" },
+  ]
+  sync_period = "5s"
+}
+
+loki.source.file "falco_logs_TAAF_DOCKER_001_source" {
+  targets       = local.file_match.falco_logs_TAAF_DOCKER_001.targets
+  forward_to    = [loki.process.falco_logs_TAAF_DOCKER_001_processor.receiver]
+  tail_from_end = false
+}
+
+loki.process "falco_logs_TAAF_DOCKER_001_processor" {
+  stage.static_labels {
+    values = {
+      job     = "log_falco",
+      machine = "TAAF-DOCKER-001",
+    }
+  }
+
+  // Étape 1 : extraire le niveau de log (Error, Warning, Notice, etc.)
+  stage.regex {
+    expression = "\\d{2}:\\d{2}:\\d{2}\\.\\d+: (?P<detected_level>\\w+)"
+  }
+
+  // Étape 2 : convertir le champ extrait en label Loki
+  stage.labels {
+    values = {
+      detected_level = "detected_level",
+    }
+  }
+
+  forward_to = [loki.write.default.receiver]
+}
+
+// --- Logs FALCO (TAAF-MONITORING-001 local) ---
+local.file_match "falco_logs_TAAF_MONITORING_001" {
+  path_targets = [
+    { __path__ = "/var/log/remote/TAAF-MONITORING-001/falco.log" },
+  ]
+  sync_period = "5s"
+}
+
+loki.source.file "falco_logs_TAAF_MONITORING_001_source" {
+  targets       = local.file_match.falco_logs_TAAF_MONITORING_001.targets
+  forward_to    = [loki.process.falco_logs_TAAF_MONITORING_001_processor.receiver]
+  tail_from_end = false
+}
+
+loki.process "falco_logs_TAAF_MONITORING_001_processor" {
+  stage.static_labels {
+    values = {
+      job     = "log_falco",
+      machine = "TAAF-MONITORING-001",
+    }
+  }
+
+  // Extraction du niveau de log
+  stage.regex {
+    expression = "\\d{2}:\\d{2}:\\d{2}\\.\\d+: (?P<detected_level>\\w+)"
+  }
+
+  stage.labels {
+    values = {
+      detected_level = "detected_level",
+    }
+  }
+
+  forward_to = [loki.write.default.receiver]
+}
+
+
+// Logs Prometheus
+local.file_match "prometheus_logs" {
+  path_targets = [
+    {
+      "__path__" = "/var/lib/docker/containers/5a581c6dab2326fba47cc7f463490c113066715dafb9df83b44de81a6b273c0c/*-json.log",
+      "job"      = "prometheus",
+      "service"  = "prometheus",
+      "criticality" = "medium",
+    },
+  ]
+}
+loki.source.file "prometheus_source" {
+  targets    = local.file_match.prometheus_logs.targets
+  forward_to = [loki.process.parse_prometheus.receiver]
+}
+
+// Logs Grafana
+local.file_match "grafana_logs" {
+  path_targets = [
+    {
+      "__path__" = "/var/lib/docker/containers/79d20c4ece2274368f3e700600f277b2d2d0e9d06f4f84bbe531b6c2978e8ab2/*-json.log",
+      "job"      = "grafana",
+      "service"  = "grafana",
+      "criticality" = "medium",
+    },
+  ]
+}
+loki.source.file "grafana_source" {
+  targets    = local.file_match.grafana_logs.targets
+  forward_to = [loki.process.parse_grafana.receiver]
+}
+
+// Logs Loki
+local.file_match "loki_logs" {
+  path_targets = [
+    {
+      "__path__" = "/var/lib/docker/containers/a5d81e42261cf17084a0552748f55c0fb5448fb305d81aedc5a0769b888d048b/*-json.log",
+      "job"      = "loki",
+      "service"  = "loki",
+      "criticality" = "medium",
+    },
+  ]
+}
+loki.source.file "loki_source" {
+  targets    = local.file_match.loki_logs.targets
+  forward_to = [loki.process.parse_loki.receiver]
+}
+
+// Pipeline de parsing basique texte brut (tu peux créer un pipeline pour chaque source si besoin)
+loki.process "parse_prometheus" {
+  forward_to = [loki.write.default.receiver]
+
+  stage.labels {
+    values = {
+      job         = "",
+      service     = "",
+      criticality = "",
+    }
+  }
+}
+
+loki.process "parse_grafana" {
+  forward_to = [loki.write.default.receiver]
+
+  stage.labels {
+    values = {
+      job         = "",
+      service     = "",
+      criticality = "",
+    }
+  }
+}
+
+loki.process "parse_loki" {
+  forward_to = [loki.write.default.receiver]
+
+  stage.labels {
+    values = {
+      job         = "",
+      service     = "",
+      criticality = "",
+    }
+  }
+}
+
+// Écriture des logs vers Loki
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+

@@ -1,0 +1,305 @@
+# ============================================================
+# Règles Falco - Surveillance des dossiers Nextcloud
+# Objectif : Réduire les faux positifs et garder les vraies menaces
+# ============================================================
+
+# ------------------------------------------------------------
+# RÈGLE : Création de dossier Nextcloud
+# Priorité réduite à WARNING car c'est une opération normale
+# ------------------------------------------------------------
+- rule: Nextcloud Folder Creation
+  desc: Détection de création de dossier dans Nextcloud
+  condition: >
+    evt.type in (mkdir, mkdirat) and
+    container.name = "taaf_nextcloud" and
+    fs.path.name startswith /var/www/html/data/admin.cloud.af/files/ and
+    not fs.path.name contains ".ocdata"
+  output: >
+    [TAAF-NEXTCLOUD] Création de dossier Nextcloud détectée
+    (user=%user.name folder=%fs.path.name
+    container=%container.name proc=%proc.name cmd=%proc.cmdline)
+  priority: WARNING
+  tags: [nextcloud, folder, creation, file_operation]
+
+
+# ------------------------------------------------------------
+# RÈGLE : Suppression de dossier Nextcloud (CLI)
+# Priorité réduite à WARNING
+# ------------------------------------------------------------
+- rule: Nextcloud Folder Deletion
+  desc: Détection de suppression de dossier dans Nextcloud
+  condition: >
+    evt.type in (rmdir, unlinkat) and
+    container.name = "taaf_nextcloud" and
+    fs.path.name startswith /var/www/html/data/admin.cloud.af/files/ and
+    not fs.path.name contains ".ocdata"
+  output: >
+    [TAAF-NEXTCLOUD] Suppression de dossier Nextcloud détectée
+    (user=%user.name folder=%fs.path.name
+    container=%container.name proc=%proc.name cmd=%proc.cmdline)
+  priority: WARNING
+  tags: [nextcloud, folder, deletion, file_operation]
+
+
+# ------------------------------------------------------------
+# RÈGLE : Suppression via interface Web (trashbin)
+# Opération normale, réduit à INFO
+# ------------------------------------------------------------
+- rule: Nextcloud Web Folder Deletion
+  desc: Détection de suppression de dossier Nextcloud via interface web (trashbin)
+  condition: >
+    evt.type = rename and
+    container.name = "taaf_nextcloud" and
+    evt.arg.oldpath contains "/var/www/html/data/admin.cloud.af/files/" and
+    evt.arg.newpath contains "/var/www/html/data/admin.cloud.af/files_trashbin/files/"
+  output: >
+    [TAAF-NEXTCLOUD] Suppression (web) de dossier Nextcloud détectée
+    (user=%user.name folder=%fs.path.name
+    container=%container.name proc=%proc.name)
+  priority: INFO
+  tags: [nextcloud, folder, deletion, web, trashbin]
+
+
+# ------------------------------------------------------------
+# RÈGLE : Modification config.php - CRITIQUE
+# Uniquement si fait par un processus non légitime
+# ------------------------------------------------------------
+- rule: Nextcloud Config Modification
+  desc: Détection de modification suspecte du fichier config.php de Nextcloud
+  condition: >
+    evt.type in (openat, openat2) and
+    evt.is_open_write = true and
+    container.name = "taaf_nextcloud" and
+    fd.name = "/var/www/html/config/config.php" and
+    not proc.name in (php-fpm, occ, cron) and
+    not proc.pname in (php-fpm, occ, cron, bash)
+  output: >
+    [TAAF-NEXTCLOUD] ⚠️ MODIFICATION CONFIG SUSPECTE
+    (user=%user.name file=%fd.name proc=%proc.name
+    cmdline=%proc.cmdline parent=%proc.pname container=%container.name)
+  priority: CRITICAL
+  tags: [nextcloud, config, file_modification, security]
+
+
+# ------------------------------------------------------------
+# RÈGLE : Modification config.php légitime - INFO
+# Processus normaux de Nextcloud
+# ------------------------------------------------------------
+- rule: Nextcloud Config Legitimate Modification
+  desc: Modification légitime du fichier config.php par processus Nextcloud
+  condition: >
+    evt.type in (openat, openat2) and
+    evt.is_open_write = true and
+    container.name = "taaf_nextcloud" and
+    fd.name = "/var/www/html/config/config.php" and
+    (proc.name in (php-fpm, occ, cron) or proc.pname in (php-fpm, occ, cron))
+  output: >
+    [TAAF-NEXTCLOUD] Modification config.php légitime
+    (proc=%proc.name parent=%proc.pname container=%container.name)
+  priority: INFO
+  tags: [nextcloud, config, legitimate]
+
+
+# ------------------------------------------------------------
+# RÈGLE : Shell interactif dans Nextcloud - CRITIQUE
+# TTY = shell interactif (docker exec -it)
+# ------------------------------------------------------------
+- rule: Shell Interactive in Nextcloud Container
+  desc: Détection d'accès shell INTERACTIF dans le conteneur Nextcloud
+  condition: >
+    evt.type in (execve, execveat) and
+    evt.dir = "<" and
+    proc.tty != 0 and
+    proc.name in (sh, bash, zsh, csh, fish) and
+    container.name = "taaf_nextcloud"
+  output: >
+    [TAAF-NEXTCLOUD] 🚨 SHELL INTERACTIF détecté
+    (user=%user.name proc=%proc.name tty=%proc.tty
+    container=%container.name cmd=%proc.cmdline)
+  priority: CRITICAL
+  tags: [nextcloud, shell, intrusion, interactive]
+
+# ------------------------------------------------------------
+# RÈGLE : Commandes légitimes Wazuh - INFO
+# ------------------------------------------------------------
+- rule: Wazuh Agent Commands in Nextcloud
+  desc: Commandes de monitoring Wazuh (légitimes)
+  condition: >
+    evt.type in (execve, execveat) and
+    evt.dir = "<" and
+    container.name = "taaf_nextcloud" and
+    proc.pname in (wazuh-logcollec, wazuh-syscheckd, wazuh-modulesd)
+  output: >
+    [TAAF-NEXTCLOUD] Monitoring Wazuh
+    (proc=%proc.name parent=%proc.pname cmd=%proc.cmdline)
+  priority: INFO
+  tags: [nextcloud, wazuh, monitoring, legitimate]
+
+# ------------------------------------------------------------
+# RÈGLE : Commandes suspectes dans Nextcloud - CRITIQUE
+# Version corrigée avec exclusion Wazuh
+# ------------------------------------------------------------
+- rule: Suspicious Command in Nextcloud Container
+  desc: Détection de commandes suspectes dans le conteneur Nextcloud
+  condition: >
+    evt.type in (execve, execveat) and
+    evt.dir = "<" and
+    container.name = "taaf_nextcloud" and
+    not proc.pname in (php-fpm, apache2, httpd, cron, occ, wazuh-logcollec, wazuh-syscheckd, wazuh-modulesd, sh, bash) and
+    not proc.name in (php, php-fpm, occ, cron, apache2, httpd, redis-cli, postgres, mysql, mysqld, curl, wget, sed, awk, grep, cut, tr, sort, uniq, netstat, df, last) and
+    not proc.cmdline startswith "su -s /bin/bash www-data" and
+    not proc.cmdline contains "/var/www/html/occ" and
+    not proc.cmdline contains "status.php" and
+    not proc.cmdline contains "healthcheck" and
+    not proc.name in (id, groups, stat, dirname, basename, readlink, test, true, false, sleep)
+  output: >
+    [TAAF-NEXTCLOUD] 🚨 COMMANDE SUSPECTE détectée
+    (user=%user.name proc=%proc.name parent=%proc.pname
+    cmdline=%proc.cmdline tty=%proc.tty container=%container.name)
+  priority: CRITICAL
+  tags: [nextcloud, command_execution, intrusion]
+
+# ------------------------------------------------------------
+# RÈGLE : Commandes légitimes - INFO
+# Processus normaux pour référence
+# ------------------------------------------------------------
+- rule: Legitimate Command in Nextcloud Container
+  desc: Commande légitime dans Nextcloud (pour référence)
+  condition: >
+    evt.type in (execve, execveat) and
+    evt.dir = "<" and
+    container.name = "taaf_nextcloud" and
+    (proc.name in (php, php-fpm, occ, cron, apache2, httpd) or
+     proc.pname in (php-fpm, apache2, httpd, cron, occ))
+  output: >
+    [TAAF-NEXTCLOUD] Processus légitime Nextcloud
+    (proc=%proc.name parent=%proc.pname cmd=%proc.cmdline)
+  priority: INFO
+  tags: [nextcloud, legitimate, process]
+
+
+# ------------------------------------------------------------
+# RÈGLE : Création fichier PHP suspect - CRITIQUE
+# Webshells potentiels
+# ------------------------------------------------------------
+- rule: Nextcloud Suspicious PHP File Creation
+  desc: Détection de création de fichier PHP suspect (potentiel webshell)
+  condition: >
+    evt.type in (openat, openat2) and
+    evt.is_open_write = true and
+    container.name = "taaf_nextcloud" and
+    fd.name endswith ".php" and
+    (fd.name startswith "/var/www/html/data/" or
+     fd.name startswith "/var/www/html/config/") and
+    not fd.name contains "/appdata_" and
+    not proc.name in (php-fpm, occ) and
+    not proc.pname in (php-fpm, occ)
+  output: >
+    [TAAF-NEXTCLOUD] 🔴 CRÉATION FICHIER PHP SUSPECT (WEBSHELL?)
+    (user=%user.name file=%fd.name proc=%proc.name
+    cmdline=%proc.cmdline parent=%proc.pname container=%container.name)
+  priority: CRITICAL
+  tags: [nextcloud, webshell, php, file_creation, security]
+
+
+# ------------------------------------------------------------
+# RÈGLE : Healthcheck Nextcloud - INFO
+# Exclusion explicite des healthchecks
+# ------------------------------------------------------------
+- rule: Nextcloud Healthcheck
+  desc: Healthcheck automatique du conteneur Nextcloud
+  condition: >
+    evt.type in (execve, execveat, openat, openat2, open) and
+    container.name = "taaf_nextcloud" and
+    (proc.cmdline contains "status.php" or
+     proc.cmdline contains "healthcheck" or
+     (proc.name in (curl, wget) and proc.pname = sh and proc.cmdline contains "localhost") or
+     (proc.name = sed and proc.pname = sh) or
+     (fd.name in (/root/.curlrc, /root/.wgetrc) and proc.name in (curl, wget)))
+  output: >
+    [TAAF-NEXTCLOUD] Healthcheck conteneur
+    (proc=%proc.name cmd=%proc.cmdline file=%fd.name)
+  priority: INFO
+  tags: [nextcloud, healthcheck, legitimate]
+
+
+# ------------------------------------------------------------
+# RÈGLE : Commandes suspectes dans Nextcloud - CRITIQUE
+# Version améliorée avec plus d'exclusions
+# ------------------------------------------------------------
+- rule: Suspicious Command in Nextcloud Container
+  desc: Détection de commandes suspectes dans le conteneur Nextcloud
+  condition: >
+    evt.type in (execve, execveat) and
+    evt.dir = "<" and
+    container.name = "taaf_nextcloud" and
+    not proc.name in (php, php-fpm, occ, cron, apache2, httpd, redis-cli, postgres, mysql, mysqld, curl, wget, sed, awk, grep, cut, tr, sort, uniq) and
+    not proc.pname in (php-fpm, apache2, httpd, cron, occ, sh, bash) and
+    not (proc.name = bash and proc.pname in (php-fpm, apache2, cron, occ)) and
+    not proc.cmdline startswith "su -s /bin/bash www-data" and
+    not proc.cmdline contains "/var/www/html/occ" and
+    not proc.cmdline contains "status.php" and
+    not proc.cmdline contains "healthcheck" and
+    not proc.name in (id, groups, stat, dirname, basename, readlink, whoami, test, true, false, sleep)
+  output: >
+    [TAAF-NEXTCLOUD] 🚨 COMMANDE SUSPECTE détectée
+    (user=%user.name proc=%proc.name parent=%proc.pname
+    cmdline=%proc.cmdline tty=%proc.tty container=%container.name)
+  priority: CRITICAL
+  tags: [nextcloud, command_execution, intrusion]
+
+
+# ------------------------------------------------------------
+# RÈGLE : Accès fichiers sensibles système - CRITIQUE
+# Avec exclusions pour healthcheck et config utilisateur
+# ------------------------------------------------------------
+- rule: Nextcloud Sensitive File Access
+  desc: Accès à des fichiers système sensibles dans Nextcloud
+  condition: >
+    evt.type in (openat, openat2, open) and
+    container.name = "taaf_nextcloud" and
+    (fd.name in (/etc/passwd, /etc/shadow, /etc/sudoers, /etc/ssh/sshd_config) or
+     (fd.name startswith "/root/" and
+      not fd.name in (/root/.curlrc, /root/.wgetrc, /root/.bashrc, /root/.profile, /root/.bash_history))) and
+    not proc.name in (php-fpm, apache2, cron, sshd, systemd, curl, wget, bash, sh) and
+    not proc.cmdline contains "status.php"
+  output: >
+    [TAAF-NEXTCLOUD] 🚨 ACCÈS FICHIER SYSTÈME SENSIBLE
+    (user=%user.name file=%fd.name proc=%proc.name
+    cmdline=%proc.cmdline container=%container.name)
+  priority: CRITICAL
+  tags: [nextcloud, sensitive_file, reconnaissance, security]
+
+# ------------------------------------------------------------
+# RÈGLE : Marqueur de simulation d'incident
+# Détecte l'écriture dans /tmp/incident.log
+# ------------------------------------------------------------
+- rule: TAAF Incident Simulation Marker
+  desc: Marqueur de début/fin de simulation d'incident TAAF
+  condition: >
+    evt.type in (openat, openat2) and
+    evt.is_open_write = true and
+    container.name = "taaf_nextcloud" and
+    fd.name = "/tmp/incident.log" and
+    proc.cmdline contains "SIMULATION TAAF"
+  output: >
+    [TAAF-MARKER] 🔴 MARQUEUR INCIDENT DÉTECTÉ
+    (cmdline=%proc.cmdline container=%container.name)
+  priority: CRITICAL
+  tags: [taaf, simulation, marker]
+
+
+# ------------------------------------------------------------
+# RÈGLE : Marqueur de simulation d'incident
+# ------------------------------------------------------------
+- rule: TAAF Incident Simulation Marker
+  desc: Marqueur de début/fin de simulation d'incident TAAF
+  condition: >
+    evt.type in (openat, openat2) and
+    evt.is_open_write = true and
+    container.name = "taaf_nextcloud" and
+    fd.name = "/tmp/incident.log"
+  output: >
+    [TAAF-MARKER] 🔴 MARQUEUR INCIDENT: %proc.cmdline
+  priority: CRITICAL
+  tags: [taaf, simulation, marker]

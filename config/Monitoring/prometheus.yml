@@ -1,0 +1,30 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+scrape_configs:
+
+  # Scraper Prometheus lui-même
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['prometheus-monitoring:9090']
+
+  # Loki Metrics (important pour Grafana dashboards)
+  - job_name: 'loki'
+    static_configs:
+      - targets: ['loki-monitoring:3100']
+
+  # Docker metrics si tu actives le daemon metrics (facultatif)
+  # - job_name: 'docker'
+  #   static_configs:
+  #     - targets: ['host.docker.internal:9323']
+
+  # Falco exporter (si tu veux ajouter falco-exporter)
+  # - job_name: 'falco'
+  #   static_configs:
+  #     - targets: ['falco-exporter:9376']
+
+  # Alloy expose aussi des metrics Prometheus
+  - job_name: 'alloy'
+    static_configs:
+      - targets: ['alloy-monitoring:12345']

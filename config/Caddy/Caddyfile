@@ -1,0 +1,118 @@
+# The Caddyfile is an easy way to configure your Caddy web server.
+#
+# Unless the file starts with a global options block, the first
+# uncommented line is always the address of your site.
+#
+# To use your own domain name (with automatic HTTPS), first make
+# sure your domain's A/AAAA DNS records are properly pointed to
+# this machine's public IP, then replace ":80" below with your
+# domain name.
+
+:80 {
+        # Set this path to your site's directory.
+        root * /usr/share/caddy
+
+        # Enable the static file server.
+        file_server
+
+        # Another common task is to set up a reverse proxy:
+        # reverse_proxy localhost:8080
+
+        # Or serve a PHP site through php-fpm:
+        # php_fastcgi localhost:9000
+}
+
+# Refer to the Caddy docs for more information:
+# https://caddyserver.com/docs/caddyfile
+
+
+*.taaf.internal {
+    tls /etc/caddy/certs/_wildcard.taaf.internal.pem /etc/caddy/certs/_wildcard.taaf.internal-key.pem
+}
+
+
+
+wazuh.taaf.internal {
+    tls internal
+
+    reverse_proxy https://192.168.5.6:443 {
+        transport http {
+            # Le dashboard Wazuh utilise un certificat auto-signé
+            tls_insecure_skip_verify
+        }
+    }
+
+    encode gzip zstd
+
+    log {
+        output file /var/log/caddy/wazuh-access.log
+    }
+}
+
+prometheus.taaf.internal {
+
+    reverse_proxy http://192.168.5.3:9090
+    tls internal
+
+    encode gzip zstd
+
+    log {
+        output file /var/log/caddy/prometheus-access.log
+    }
+}
+
+
+cloud.taaf.internal {
+
+    tls internal
+
+    reverse_proxy http://192.168.5.4:8081 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto https
+    }
+
+    log {
+        output file /var/log/caddy/cloud-access.log
+    }
+}
+
+data.taaf.internal {
+
+    tls internal
+
+    reverse_proxy http://192.168.5.4:5432 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto https
+    }
+
+    log {
+        output file /var/log/caddy/data-access.log
+    }
+}
+
+grafana.taaf.internal {
+    reverse_proxy http://192.168.5.3:3000
+    tls internal
+
+    encode gzip zstd
+
+    log {
+        output file /var/log/caddy/grafana-access.log
+    }
+}
+
+
+influx.taaf.internal {
+    reverse_proxy http://192.168.5.3:8086
+    tls internal
+
+    encode gzip zstd
+
+    log {
+        output file /var/log/caddy/influx-access.log
+    }
+}

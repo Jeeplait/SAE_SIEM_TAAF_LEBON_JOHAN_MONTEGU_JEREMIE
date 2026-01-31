@@ -1,0 +1,36 @@
+# /etc/falco/rules.d/taaf-postgres-rules.yaml
+
+# -----------------------
+# MACROS
+# -----------------------
+# -----------------------
+# RULES : PostgreSQL
+# -----------------------
+
+- rule: Shell in PostgreSQL Container
+  desc: Détection d'accès shell dans le conteneur PostgreSQL
+  condition: >
+    evt.type in (execve, execveat) and
+    evt.dir = "<" and
+    proc.tty != 0 and
+    proc.name in (sh, bash, zsh, csh, fish) and
+    container.name = "taaf_postgres"
+  output: >
+   [TAAF-POSTGRES] SHELL détecté dans PostgreSQL
+   (user=%user.name proc=%proc.name container=%container.name cmd=%proc.cmdline)
+  priority: CRITICAL
+  tags: [database, shell, intrusion]
+
+
+- rule: PostgreSQL Config Access
+  desc: Accès aux fichiers de configuration PostgreSQL
+  condition: >
+    evt.type in (open, openat, openat2) and
+    evt.is_open_read = true and
+    container.name = "taaf_postgres" and
+    fd.filename contains "postgresql.conf"
+  output: >
+    [TAAF-POSTGRES] Accès config PostgreSQL
+    (user=%user.name file=%fd.name container=%container.name)
+  priority: CRITICAL
+  tags: [database, config, file_access]

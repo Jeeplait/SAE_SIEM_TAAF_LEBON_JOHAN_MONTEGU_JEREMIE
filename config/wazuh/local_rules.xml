@@ -1,0 +1,82 @@
+<group name="falco,taaf,nextcloud,">
+
+  <!-- ============================================== -->
+  <!-- RÈGLES TAAF - Incidents Nextcloud              -->
+  <!-- ============================================== -->
+
+  <!-- Marqueur de simulation d'incident -->
+  <rule id="100650" level="15">
+    <if_sid>100605</if_sid>
+    <field name="output">SIMULATION TAAF</field>
+    <description>🔴 TAAF: Marqueur de simulation d'incident</description>
+    <group>taaf_simulation,marker</group>
+  </rule>
+
+  <!-- Shell/Commandes dans Nextcloud -->
+  <rule id="100651" level="13">
+    <if_sid>100605</if_sid>
+    <field name="rule">Shell.*Nextcloud Container|Suspicious Command in Nextcloud</field>
+    <description>🚨 TAAF: Exécution de commande suspecte dans Nextcloud</description>
+    <group>taaf_incident,nextcloud,shell,intrusion</group>
+  </rule>
+
+  <!-- Modification config.php -->
+  <rule id="100652" level="13">
+    <if_sid>100605</if_sid>
+    <field name="rule">Nextcloud Config Modification</field>
+    <description>⚠️ TAAF: Modification suspecte de config.php</description>
+    <group>taaf_incident,nextcloud,config,file_modification</group>
+  </rule>
+
+  <!-- Création fichier PHP suspect (webshell) -->
+  <rule id="100653" level="15">
+    <if_sid>100605</if_sid>
+    <field name="rule">Nextcloud Suspicious PHP File Creation</field>
+    <description>🔴 TAAF: Création fichier PHP suspect - Possible webshell</description>
+    <group>taaf_incident,nextcloud,webshell,malware</group>
+  </rule>
+
+  <!-- Accès fichiers sensibles (/etc/passwd, /etc/shadow) -->
+  <rule id="100655" level="13">
+    <if_sid>100605</if_sid>
+    <field name="rule">Nextcloud Sensitive File Access</field>
+    <description>🚨 TAAF: Accès fichier système sensible dans Nextcloud</description>
+    <group>taaf_incident,nextcloud,reconnaissance,sensitive_file</group>
+  </rule>
+
+  <!-- Healthcheck légitime - INFO pour traçabilité -->
+  <rule id="100658" level="3">
+    <if_sid>100601</if_sid>
+    <field name="rule">Nextcloud Healthcheck</field>
+    <description>INFO: Healthcheck Nextcloud (légitime)</description>
+    <group>nextcloud,healthcheck,legitimate</group>
+  </rule>
+
+  <!-- Processus légitime - INFO -->
+  <rule id="100659" level="3">
+    <if_sid>100601</if_sid>
+    <field name="rule">Legitimate.*Nextcloud</field>
+    <description>INFO: Processus légitime Nextcloud</description>
+    <group>nextcloud,legitimate</group>
+  </rule>
+
+  <!-- Agrégation: Incident complexe détecté -->
+  <rule id="100660" level="15" frequency="3" timeframe="300">
+    <if_matched_sid>100651</if_matched_sid>
+    <if_matched_sid>100652</if_matched_sid>
+    <if_matched_sid>100653</if_matched_sid>
+    <same_source_ip />
+    <description>🔥 TAAF: INCIDENT MAJEUR - Chaîne d'attaque détectée sur Nextcloud (3+ actions suspectes en 5min)</description>
+    <group>taaf_incident,nextcloud,multi_stage_attack,critical</group>
+  </rule>
+
+  <!-- Exclure les commandes Wazuh monitoring -->
+  <rule id="100661" level="3">
+    <if_sid>100605</if_sid>
+    <field name="proc.pname">wazuh-logcollec|wazuh-syscheckd|wazuh-modulesd</field>
+    <description>INFO: Commande monitoring Wazuh (légitime)</description>
+    <group>nextcloud,wazuh,monitoring,legitimate</group>
+  </rule>
+
+</group>
+

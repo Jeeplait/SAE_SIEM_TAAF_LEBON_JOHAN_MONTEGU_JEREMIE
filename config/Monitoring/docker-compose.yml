@@ -1,0 +1,84 @@
+version: '3.8'
+services:
+  loki:
+    image: grafana/loki:latest
+    restart: unless-stopped
+    container_name: loki-monitoring
+    ports:
+      - "3100:3100"
+    volumes:
+      - loki_data:/loki
+      - ./loki-config.yaml:/etc/loki/local-config.yaml
+    command: -config.file=/etc/loki/local-config.yaml
+    networks:
+      - monitornet
+
+  grafana:
+    image: grafana/grafana:latest
+    restart: unless-stopped
+    container_name: grafana-monitoring
+    ports:
+      - "3000:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=AdminMonitor2024!
+      - GF_SERVER_DOMAIN=grafana.monitor.local
+      - GF_SERVER_ROOT_URL=http://grafana.monitor.local
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning
+    depends_on:
+      - loki
+      - prometheus
+    networks:
+      - monitornet
+
+  prometheus:
+    image: prom/prometheus:latest
+    restart: unless-stopped
+    container_name: prometheus-monitoring
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./prometheus-logs:/var/log/prometheus
+    networks:
+      - monitornet
+
+  alloy:
+    image: grafana/alloy:latest
+    restart: unless-stopped
+    container_name: alloy-monitoring
+    ports:
+      - "12345:12345"
+    volumes:
+      - alloy_data:/var/lib/alloy/data
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/log/remote:/var/log/remote:ro
+    depends_on:
+      - loki
+    networks:
+      - monitornet
+
+  influxdb:
+    image: influxdb
+    container_name: influxdb_pfsense
+    restart: always
+    ports:
+      - "8086:8086"
+    volumes:
+      - influxdb_data:/var/lib/influxdb
+    networks:
+      - monitornet
+
+
+volumes:
+  loki_data:
+  grafana_data:
+  alloy_data:
+  prometheus_data:
+  influxdb_data:
+
+networks:
+  monitornet:
+    driver: bridge

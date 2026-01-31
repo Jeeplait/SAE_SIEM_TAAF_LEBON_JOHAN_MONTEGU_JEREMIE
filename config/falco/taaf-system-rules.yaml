@@ -1,0 +1,143 @@
+# ============================================================
+# TAAF - Falco Custom Rules
+# Privilege Escalation & Sensitive File Access
+# Objectif : réduire le bruit, garder un signal fort
+# ============================================================
+
+# ------------------------------------------------------------
+# MACROS DE BASE
+# ------------------------------------------------------------
+
+- macro: spawned_process
+  condition: evt.type in (execve, execveat)
+
+- macro: open_read
+  condition: >
+    evt.type in (open, openat, openat2) and
+    evt.dir = '<' and
+    fd.typechar = 'f'
+
+# ------------------------------------------------------------
+# MACROS DE CONTEXTE
+# ------------------------------------------------------------
+
+# Processus système connus et attendus
+- macro: trusted_system_processes
+  condition: >
+    proc.name in (
+      "systemd",
+      "cron",
+      "sshd",
+      "login",
+      "su",
+      "sudo",
+      "dbus-daemon",
+      "pg_isready",
+      "postgres",
+      "init",
+      "agetty",
+      "wazuh-modulesd",
+      "wazuh-logcollec",
+      "wazuh-syscheckd"
+    )
+
+# Shells interactifs
+- macro: interactive_shell
+  condition: >
+   proc.name in (
+    "sh",
+    "bash",
+    "dash",
+    "zsh"
+   )
+
+# Accès depuis un container (et pas l'hôte)
+- macro: container_access
+  condition: container.id != host
+
+# ------------------------------------------------------------
+# MACROS FICHIERS SENSIBLES
+# ------------------------------------------------------------
+
+# Fichiers très sensibles (signal fort)
+- macro: highly_sensitive_files
+  condition: >
+   fd.name in (
+    "/etc/shadow",
+    "/etc/sudoers"
+   )
+
+# Fichiers sensibles mais très bruyants
+- macro: noisy_sensitive_files
+  condition: fd.name = "/etc/passwd"
+
+# ------------------------------------------------------------
+# RULE: Privilege Escalation Attempt via sudo / su
+# ------------------------------------------------------------
+
+- rule: Privilege Escalation Attempt
+  desc: Tentative d'élévation de privilèges via sudo, su ou shell root
+  condition: >
+    spawned_process and
+    (
+      proc.name = sudo or
+      proc.name = su or
+      (interactive_shell and proc.args contains "root")
+    )
+  output: >
+    [TAAF] Tentative d'escalade de privilèges
+    (user=%user.name proc=%proc.name cmdline=%proc.cmdline)
+  priority: CRITICAL
+  tags: [privilege_escalation, sudo, shell, taaf]
+
+# ------------------------------------------------------------
+# RULE: Sensitive File Access from Container (CRITICAL)
+# ------------------------------------------------------------
+
+- rule: Container Sensitive File Access
+  desc: Accès à des fichiers système critiques depuis un container
+  condition: >
+    open_read and
+    container_access and
+    highly_sensitive_files and
+    not trusted_system_processes
+  output: >
+    [TAAF] Accès fichier sensible depuis container
+    (container=%container.name file=%fd.name user=%user.name proc=%proc.name cmdline=%proc.cmdline)
+  priority: CRITICAL
+  tags: [container, file_access, sensitive, taaf]
+
+# ------------------------------------------------------------
+# RULE: Sensitive File Access on Host (WARNING)
+# ------------------------------------------------------------
+
+- rule: Host Sensitive File Access (Untrusted)
+  desc: Accès à des fichiers système sensibles par un processus non attendu
+  condition: >
+    open_read and
+    highly_sensitive_files and
+    not trusted_system_processes
+  output: >
+    [TAAF] Accès fichier sensible sur l'hôte
+    (file=%fd.name user=%user.name proc=%proc.name cmdline=%proc.cmdline)
+  priority: WARNING
+  tags: [host, file_access, sensitive, taaf]
+
+# ------------------------------------------------------------
+# RULE: Noisy Sensitive File Access (INFO)
+# ------------------------------------------------------------
+
+- rule: Noisy Sensitive File Access
+  desc: Accès à /etc/passwd (bruit élevé, surveillance faible)
+  condition: >
+    open_read and
+    noisy_sensitive_files
+  output: >
+    [TAAF] Accès à /etc/passwd
+    (user=%user.name proc=%proc.name)
+  priority: INFO
+  tags: [file_access, noisy, taaf]
+
+# ------------------------------------------------------------
+# FIN DU FICHIER
+# ============================================================
